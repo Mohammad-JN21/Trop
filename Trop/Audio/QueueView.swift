@@ -182,7 +182,7 @@ struct QueueView<ProgressSlider: View>: View {
             Button {
                 np.cycleShuffle()
             } label: {
-                Image(systemName: np.isSmartShuffle ? "sparkles" : "shuffle")
+                ShuffleModeIcon(mode: np.shuffleMode)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)

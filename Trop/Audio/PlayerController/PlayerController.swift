@@ -1118,6 +1118,8 @@ extension PlayerController {
         center.nextTrackCommand.removeTarget(nil)
         center.previousTrackCommand.removeTarget(nil)
         center.changePlaybackPositionCommand.removeTarget(nil)
+        center.changeShuffleModeCommand.removeTarget(nil)
+        center.changeRepeatModeCommand.removeTarget(nil)
 
         center.playCommand.isEnabled = true
         center.playCommand.addTarget { [weak self] _ in
@@ -1165,6 +1167,39 @@ extension PlayerController {
             }
             return .success
         }
+
+        // Shuffle and repeat from CarPlay / lock screen. The requested type is only logged:
+        // each press advances the app's own cycle, so it always does something visible.
+        center.changeShuffleModeCommand.isEnabled = true
+        center.changeShuffleModeCommand.addTarget { event in
+            let requested = (event as? MPChangeShuffleModeCommandEvent)?.shuffleType.rawValue ?? -1
+            Task { @MainActor in
+                let np = NowPlaying.shared
+                np.cycleShuffle()
+                Log.player.info(
+                    "REMOTE_COMMAND changeShuffleMode requested=\(requested) " +
+                    "now=\(String(describing: np.shuffleMode)) queue=\(np.queueSongs.count)"
+                )
+            }
+            return .success
+        }
+
+        center.changeRepeatModeCommand.isEnabled = true
+        center.changeRepeatModeCommand.addTarget { event in
+            let requested = (event as? MPChangeRepeatModeCommandEvent)?.repeatType.rawValue ?? -1
+            Task { @MainActor in
+                let np = NowPlaying.shared
+                np.isRepeatOn.toggle()
+                np.persistQueueState()
+                Log.player.info(
+                    "REMOTE_COMMAND changeRepeatMode requested=\(requested) " +
+                    "now=\(np.isRepeatOn ? "one" : "off")"
+                )
+            }
+            return .success
+        }
+
+        NowPlaying.shared.syncRemoteModes()
 
         NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,

@@ -150,7 +150,7 @@ struct SecondaryActionsRow: View {
                 Button {
                     np.cycleShuffle()
                 } label: {
-                    Image(systemName: np.isSmartShuffle ? "sparkles" : "shuffle")
+                    ShuffleModeIcon(mode: np.shuffleMode)
                         .font(.title3)
                         .foregroundStyle(np.isShuffleOn ? .white : .white.opacity(0.7))
                         .padding(10)
@@ -192,6 +192,22 @@ struct SecondaryActionsRow: View {
             .frame(maxWidth: .infinity)
         }
         .padding(.vertical, 16)
+    }
+}
+
+/// The shuffle glyph, with a small sparkle on it while smart shuffle is on.
+struct ShuffleModeIcon: View {
+    let mode: ShuffleMode
+
+    var body: some View {
+        Image(systemName: "shuffle")
+            .overlay(alignment: .topTrailing) {
+                if mode == .smart {
+                    Image(systemName: "sparkle")
+                        .font(.system(size: 8, weight: .heavy))
+                        .offset(x: 5, y: -5)
+                }
+            }
     }
 }
 

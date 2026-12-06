@@ -7,9 +7,15 @@
 
 import AVFoundation
 import Foundation
+import MediaPlayer
 import Observation
 import Nuke
 import SwiftUI
+
+/// The three states of the shuffle button: off, then shuffle, then smart shuffle, then off again.
+enum ShuffleMode {
+    case off, shuffle, smart
+}
 
 @Observable
 @MainActor
@@ -40,12 +46,14 @@ final class NowPlaying {
     var queueSongs: [SongItem] = []
     var queueIndex = 0
 
-    var isShuffleOn = false
-    var isRepeatOn = false
+    // The flags below are the stored state. Every change, from the app or a remote command,
+    // goes through `syncRemoteModes()` so CarPlay, the lock screen and the app agree.
+    var isShuffleOn = false { didSet { syncRemoteModes() } }
+    var isRepeatOn = false { didSet { syncRemoteModes() } }
 
     /// Smart shuffle: the queue is shuffled and a suggested song is dealt in after every
     /// `smartEvery` songs. `isShuffleOn` stays true while it is on.
-    var isSmartShuffle = false
+    var isSmartShuffle = false { didSet { syncRemoteModes() } }
     /// What the Shuffle buttons on albums, playlists and artists start with: the mode used last.
     var prefersSmartShuffle = true
     /// Songs in the queue that smart shuffle added, so the queue can mark them and
@@ -225,6 +233,30 @@ final class NowPlaying {
     }
 
     // MARK: - Smart shuffle
+
+    /// The current shuffle state, derived from the flags above.
+    var shuffleMode: ShuffleMode {
+        if !isShuffleOn { return .off }
+        return isSmartShuffle ? .smart : .shuffle
+    }
+
+    /// Tells the system (CarPlay, lock screen, Control Center) what shuffle and repeat are set to.
+    func syncRemoteModes() {
+        let center = MPRemoteCommandCenter.shared()
+        let shuffleType: MPShuffleType
+        switch shuffleMode {
+        case .off: shuffleType = .off
+        case .shuffle: shuffleType = .items
+        case .smart: shuffleType = .collections
+        }
+        let repeatType: MPRepeatType = isRepeatOn ? .one : .off
+        if center.changeShuffleModeCommand.currentShuffleType != shuffleType {
+            center.changeShuffleModeCommand.currentShuffleType = shuffleType
+        }
+        if center.changeRepeatModeCommand.currentRepeatType != repeatType {
+            center.changeRepeatModeCommand.currentRepeatType = repeatType
+        }
+    }
 
     /// The shuffle button: off, then shuffle, then smart shuffle, then off again.
     func cycleShuffle() {
