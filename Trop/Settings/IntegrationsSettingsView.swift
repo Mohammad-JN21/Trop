@@ -9,9 +9,6 @@ struct IntegrationsSettingsView: View {
     var body: some View {
         List {
             Section {
-                SettingsNavigationRow("Discord", icon: "gamecontroller") {
-                    DiscordSettingsView()
-                }
                 SettingsNavigationRow("Canvas", icon: "film") {
                     CanvasSettingsView()
                 }
