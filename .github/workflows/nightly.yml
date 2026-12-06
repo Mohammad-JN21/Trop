@@ -67,14 +67,14 @@ jobs:
           FFMPEG_KIT_TAG: ${{ env.FFMPEG_KIT_TAG }}
           CURRENT_PROJECT_VERSION: ${{ github.run_number }}
 
-      - name: Name the IPA Trop2
-        run: mv build/Trop.ipa build/Trop2.ipa
+      - name: Name the IPA Trop3
+        run: mv build/Trop.ipa build/Trop3.ipa
 
       - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: Trop2-iOS
-          path: build/Trop2.ipa
+          name: Trop3-iOS
+          path: build/Trop3.ipa
 
       - name: Publish nightly release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -84,7 +84,7 @@ jobs:
           COMMIT_SUBJECT: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
-          IPA_PATH="build/Trop2.ipa"
+          IPA_PATH="build/Trop3.ipa"
           test -f "$IPA_PATH"
 
           # Create the floating nightly prerelease if missing, then replace the IPA asset.
@@ -97,7 +97,7 @@ jobs:
 
           # Remove prior Trop.ipa so upload is a clean overwrite.
           EXISTING_ASSET_ID="$(gh api "repos/${{ github.repository }}/releases/tags/nightly" \
-            --jq '.assets[] | select(.name == "Trop2.ipa") | .id' || true)"
+            --jq '.assets[] | select(.name == "Trop3.ipa") | .id' || true)"
           if [ -n "${EXISTING_ASSET_ID:-}" ]; then
             gh api -X DELETE "repos/${{ github.repository }}/releases/assets/${EXISTING_ASSET_ID}"
           fi
