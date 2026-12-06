@@ -52,8 +52,28 @@ final class PlaylistDetailViewModel {
 
         do {
             let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
-            let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
+            // Show the playlist as soon as the first page arrives and keep adding songs as
+            // later pages come in, instead of waiting for every page of a big playlist.
+            var firstPageJSON: [String: Any]?
+            var collectedRows: [[String: Any]] = []
+            let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(
+                playlistId: playlistId
+            ) { [weak self] page, items in
+                guard let self else { return }
+                if firstPageJSON == nil { firstPageJSON = page }
+                collectedRows += items
+                guard let head = firstPageJSON else { return }
+                self.playlist = Self.parsePlaylistDetail(
+                    firstPage: head, rows: collectedRows, playlistId: self.playlistId
+                )
+                self.isLoading = false
+            }
             let parsed = Self.parsePlaylistDetail(firstPage: firstPage, rows: rows, playlistId: playlistId)
+
+            // Show the complete list now; saving to the database happens after, without
+            // keeping the page waiting.
+            playlist = parsed
+            isLoading = false
 
             // Persist songs to the song table so they become searchable in the library
             let pid = playlistId
@@ -98,11 +118,14 @@ final class PlaylistDetailViewModel {
                     try map.insert(db, onConflict: .ignore)
                 }
             }
-
-            playlist = parsed
-            isLoading = false
         } catch {
-            self.error = error
+            if playlist == nil {
+                self.error = error
+            } else {
+                // Part of the playlist is already on screen: keep it rather than replacing it
+                // with an error page.
+                Log.playlistDetail.error("Playlist load failed after the first page: \(error)")
+            }
             isLoading = false
         }
     }

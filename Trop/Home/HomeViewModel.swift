@@ -141,28 +141,25 @@ final class HomeViewModel {
         isLoading = true
         error = nil
 
-        async let localTask: Void = storeLocalSections()
-        _ = await localTask
+        // The feed request runs while the local sections are built, and the screen shows as
+        // soon as both are ready. Waiting for enrichments, the signed-in sections and extra
+        // Quick Picks pages used to keep the loading shimmer up for several more seconds.
+        async let feedFetch: Void = fetchHomePage(generation: generation)
+        await storeLocalSections()
+        await feedFetch
         guard generation == loadGeneration else { return }
+        mergeSections()
+        isLoading = false
+
+        // These only add sections to a screen that is already showing.
         await personalization.drainEnrichments()
-
+        guard generation == loadGeneration else { return }
         async let phase2Work: Void = loadPhase2Sections()
-
-        await fetchHomePage(generation: generation)
-        guard generation == loadGeneration else {
-            await phase2Work
-            return
-        }
         await ensureQuickPicksAvailable(generation: generation)
-        guard generation == loadGeneration else {
-            await phase2Work
-            return
-        }
         await phase2Work
 
         guard generation == loadGeneration else { return }
         mergeSections()
-        isLoading = false
     }
 
     private func ensureQuickPicksAvailable(generation: Int) async {
