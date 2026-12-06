@@ -24,10 +24,12 @@ enum PlaybackQueue {
         }
     }
 
-    /// Shuffled variant of `play(_:startIndex:)`.
+    /// Shuffled variant of `play(_:startIndex:)`. Shuffle shows as on afterwards, with smart shuffle
+    /// when that is what the shuffle button was set to last.
     static func playShuffled(_ songs: [SongItem], log: AppLogger, context: String) {
         guard !songs.isEmpty else { return }
         play(songs.shuffled(), log: log, context: context)
+        NowPlaying.shared.markShuffled(original: songs)
     }
 
     /// Plays `song`, reusing `songs` as the queue when it contains it.

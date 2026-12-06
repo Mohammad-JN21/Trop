@@ -179,13 +179,20 @@ struct QueueView<ProgressSlider: View>: View {
 
     private var playbackPillsRow: some View {
         HStack(spacing: 8) {
-            pillButton(isOn: $isShuffleOn, icon: "shuffle") {
-                if isShuffleOn {
-                    np.shuffleQueue()
-                } else {
-                    np.disableShuffle()
-                }
+            Button {
+                np.cycleShuffle()
+            } label: {
+                Image(systemName: np.isSmartShuffle ? "sparkles" : "shuffle")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 34)
+                    .background(
+                        Capsule()
+                            .fill(np.isShuffleOn ? .white.opacity(0.15) : .white.opacity(0.07))
+                    )
             }
+            .accessibilityLabel(np.isSmartShuffle ? "Smart shuffle" : "Shuffle")
             pillButton(isOn: $isRepeatOn, icon: "repeat")
         }
         .padding(.horizontal, 20)
@@ -244,7 +251,8 @@ struct QueueView<ProgressSlider: View>: View {
             QueueSongRow(
                 song: song,
                 isCurrent: isCurrent,
-                isPlayed: index < np.queueIndex
+                isPlayed: index < np.queueIndex,
+                isSuggested: np.suggestedIds.contains(song.videoId)
             )
         }
         .buttonStyle(.plain)
@@ -316,6 +324,8 @@ struct QueueSongRow: View {
     let song: SongItem
     var isCurrent = false
     var isPlayed = false
+    /// Added by smart shuffle rather than by you.
+    var isSuggested = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -333,11 +343,18 @@ struct QueueSongRow: View {
                 )
 
                 let artistStr = song.artists.map(\.name).joined(separator: ", ")
-                if !artistStr.isEmpty {
-                    Text(artistStr)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(isPlayed ? 0.35 : 0.6))
-                        .lineLimit(1)
+                if !artistStr.isEmpty || isSuggested {
+                    HStack(spacing: 4) {
+                        if isSuggested {
+                            Image(systemName: "sparkles")
+                                .font(.caption2)
+                                .foregroundStyle(.yellow.opacity(isPlayed ? 0.5 : 0.9))
+                        }
+                        Text(artistStr)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(isPlayed ? 0.35 : 0.6))
+                            .lineLimit(1)
+                    }
                 }
             }
 

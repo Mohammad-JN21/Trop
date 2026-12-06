@@ -148,19 +148,15 @@ struct SecondaryActionsRow: View {
         HStack(spacing: 0) {
             if showsShuffle {
                 Button {
-                    if np.isShuffleOn {
-                        np.disableShuffle()
-                    } else {
-                        np.shuffleQueue()
-                    }
+                    np.cycleShuffle()
                 } label: {
-                    Image(systemName: "shuffle")
+                    Image(systemName: np.isSmartShuffle ? "sparkles" : "shuffle")
                         .font(.title3)
                         .foregroundStyle(np.isShuffleOn ? .white : .white.opacity(0.7))
                         .padding(10)
                         .background(np.isShuffleOn ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
                 }
-                .accessibilityLabel("Shuffle")
+                .accessibilityLabel(np.isSmartShuffle ? "Smart shuffle" : "Shuffle")
                 .frame(maxWidth: .infinity)
             }
 

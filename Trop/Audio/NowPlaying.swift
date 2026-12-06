@@ -43,6 +43,21 @@ final class NowPlaying {
     var isShuffleOn = false
     var isRepeatOn = false
 
+    /// Smart shuffle: the queue is shuffled and a suggested song is dealt in after every
+    /// `smartEvery` songs. `isShuffleOn` stays true while it is on.
+    var isSmartShuffle = false
+    /// What the Shuffle buttons on albums, playlists and artists start with: the mode used last.
+    var prefersSmartShuffle = true
+    /// Songs in the queue that smart shuffle added, so the queue can mark them and
+    /// turning shuffle off can take out the ones that have not played.
+    private(set) var suggestedIds: Set<String> = []
+    private var smartPool: [SongItem] = []
+    private var smartSeen: Set<String> = []
+    private var isFillingSmartPool = false
+    private var smartGeneration = 0
+    private static let smartEvery = 2
+    private static let smartAhead = 8
+
     var hasVideo: Bool = false
     var isVideoMode: Bool = false
     var isVideoReady: Bool = false
@@ -72,8 +87,14 @@ final class NowPlaying {
     private static let queueIndexKey = "nowPlaying.queueIndex"
     private static let shuffleKey = "nowPlaying.shuffle"
     private static let repeatKey = "nowPlaying.repeat"
+    private static let smartKey = "nowPlaying.smartShuffle"
+    private static let suggestedKey = "nowPlaying.suggested"
+    private static let preferSmartKey = "nowPlaying.preferSmartShuffle"
 
     private init() {
+        if UserDefaults.standard.object(forKey: Self.preferSmartKey) != nil {
+            prefersSmartShuffle = UserDefaults.standard.bool(forKey: Self.preferSmartKey)
+        }
         restoreQueueIfNeeded()
     }
 
@@ -99,6 +120,8 @@ final class NowPlaying {
         queueIndex = min(max(storedIndex, 0), songs.count - 1)
         isShuffleOn = UserDefaults.standard.bool(forKey: Self.shuffleKey)
         isRepeatOn = UserDefaults.standard.bool(forKey: Self.repeatKey)
+        isSmartShuffle = isShuffleOn && UserDefaults.standard.bool(forKey: Self.smartKey)
+        suggestedIds = Set(UserDefaults.standard.stringArray(forKey: Self.suggestedKey) ?? [])
         queueIndex = max(0, queueIndex)
     }
 
@@ -109,6 +132,8 @@ final class NowPlaying {
             UserDefaults.standard.removeObject(forKey: Self.queueIndexKey)
             UserDefaults.standard.removeObject(forKey: Self.shuffleKey)
             UserDefaults.standard.removeObject(forKey: Self.repeatKey)
+            UserDefaults.standard.removeObject(forKey: Self.smartKey)
+            UserDefaults.standard.removeObject(forKey: Self.suggestedKey)
             return
         }
         if let data = try? JSONEncoder().encode(queueSongs) {
@@ -117,6 +142,8 @@ final class NowPlaying {
         UserDefaults.standard.set(queueIndex, forKey: Self.queueIndexKey)
         UserDefaults.standard.set(isShuffleOn, forKey: Self.shuffleKey)
         UserDefaults.standard.set(isRepeatOn, forKey: Self.repeatKey)
+        UserDefaults.standard.set(isSmartShuffle, forKey: Self.smartKey)
+        UserDefaults.standard.set(Array(suggestedIds), forKey: Self.suggestedKey)
     }
 
     func setQueue(_ songs: [SongItem], startIndex: Int) {
@@ -124,6 +151,7 @@ final class NowPlaying {
         queueIndex = min(max(startIndex, 0), max(songs.count - 1, 0))
         originalQueue = nil
         isShuffleOn = false
+        resetSmartShuffle()
         persistQueueState()
     }
 
@@ -167,20 +195,156 @@ final class NowPlaying {
         persistQueueState()
     }
 
-    /// Restore the original (unshuffled) queue order.
+    /// Restore the original (unshuffled) queue order, without any smart shuffle suggestions.
     func disableShuffle() {
-        guard queueSongs.indices.contains(queueIndex) else { return }
-        if let orig = originalQueue {
-            let currentVideoId = queueSongs[queueIndex].videoId
-            queueSongs = orig
-            // The shuffled index is meaningless against the original array
-            // (radio appends, deletes and reorders change lengths).
-            let restored = orig.firstIndex(where: { $0.videoId == currentVideoId }) ?? queueIndex
-            queueIndex = min(restored, max(orig.count - 1, 0))
+        if queueSongs.indices.contains(queueIndex) {
+            let current = queueSongs[queueIndex]
+            if let orig = originalQueue {
+                var restored = orig
+                var index = restored.firstIndex(where: { $0.videoId == current.videoId })
+                if index == nil {
+                    // A suggested song is playing: keep it where it is instead of dropping it.
+                    let at = min(queueIndex, restored.count)
+                    restored.insert(current, at: at)
+                    index = at
+                }
+                queueSongs = restored
+                queueIndex = index ?? 0
+            } else if !suggestedIds.isEmpty {
+                // The original order is gone (the app was relaunched): just take the suggestions out.
+                let keep = queueSongs.indices.filter { $0 == queueIndex || !suggestedIds.contains(queueSongs[$0].videoId) }
+                let newIndex = keep.firstIndex(of: queueIndex) ?? 0
+                queueSongs = keep.map { queueSongs[$0] }
+                queueIndex = newIndex
+            }
         }
         originalQueue = nil
         isShuffleOn = false
+        resetSmartShuffle()
         persistQueueState()
+    }
+
+    // MARK: - Smart shuffle
+
+    /// The shuffle button: off, then shuffle, then smart shuffle, then off again.
+    func cycleShuffle() {
+        if !isShuffleOn {
+            shuffleQueue()
+            prefersSmartShuffle = false
+        } else if !isSmartShuffle {
+            enableSmartShuffle()
+            prefersSmartShuffle = true
+        } else {
+            disableShuffle()
+        }
+        UserDefaults.standard.set(prefersSmartShuffle, forKey: Self.preferSmartKey)
+    }
+
+    /// A list was just started in shuffled order by a Shuffle button: show shuffle as on,
+    /// and use smart shuffle when that is what was used last.
+    func markShuffled(original: [SongItem]) {
+        originalQueue = original
+        isShuffleOn = true
+        if prefersSmartShuffle {
+            enableSmartShuffle()
+        } else {
+            persistQueueState()
+        }
+    }
+
+    /// Turns smart shuffle on over the current queue, shuffling it first if it is not shuffled yet.
+    func enableSmartShuffle() {
+        if !isShuffleOn { shuffleQueue() }
+        smartGeneration += 1
+        isSmartShuffle = true
+        suggestedIds = []
+        smartPool = []
+        smartSeen = Set(queueSongs.map(\.videoId))
+        dealSuggestions()
+        refillSmartPool()
+        persistQueueState()
+    }
+
+    private func resetSmartShuffle() {
+        smartGeneration += 1
+        isSmartShuffle = false
+        suggestedIds = []
+        smartPool = []
+        smartSeen = []
+    }
+
+    /// Puts one suggested song after every `smartEvery` songs of the queue, looking `smartAhead`
+    /// songs ahead of the one playing so they can be seen coming. The end of the queue counts too.
+    private func dealSuggestions() {
+        guard isSmartShuffle, queueSongs.indices.contains(queueIndex) else { return }
+        // Songs since the last suggestion, the one playing included.
+        var run = 0
+        var back = queueIndex
+        while back >= 0, !suggestedIds.contains(queueSongs[back].videoId) {
+            run += 1
+            back -= 1
+        }
+        var changed = false
+        var at = queueIndex + 1
+        let limit = queueIndex + 1 + Self.smartAhead
+        while at < min(queueSongs.count + 1, limit) {
+            if at < queueSongs.count, suggestedIds.contains(queueSongs[at].videoId) {
+                run = 0
+            } else if run >= Self.smartEvery, !smartPool.isEmpty {
+                let song = smartPool.removeFirst()
+                queueSongs.insert(song, at: at)
+                suggestedIds.insert(song.videoId)
+                run = 0
+                changed = true
+            } else {
+                run += 1
+            }
+            at += 1
+        }
+        if changed { persistQueueState() }
+    }
+
+    /// The songs smart shuffle asks YouTube Music about: the one playing and the next two of yours.
+    private func smartSeeds() -> [String] {
+        guard queueSongs.indices.contains(queueIndex) else { return [] }
+        var seeds = [queueSongs[queueIndex].videoId]
+        for song in queueSongs[(queueIndex + 1)...] where !suggestedIds.contains(song.videoId) {
+            seeds.append(song.videoId)
+            if seeds.count == 3 { break }
+        }
+        return seeds
+    }
+
+    /// Fetches the radios of a few songs and keeps their songs as suggestions, taking turns
+    /// between the radios and skipping anything already queued or suggested before.
+    private func refillSmartPool() {
+        guard isSmartShuffle, !isFillingSmartPool, smartPool.count < 4 else { return }
+        isFillingSmartPool = true
+        let generation = smartGeneration
+        let seeds = smartSeeds()
+        Task {
+            var radios: [[SongItem]] = []
+            for seed in seeds {
+                if let radio = try? await PersonalizationService.shared.fetchRadio(videoId: seed) {
+                    radios.append(radio.songs)
+                }
+            }
+            isFillingSmartPool = false
+            // Smart shuffle was switched off, or the queue was replaced, while this was loading.
+            guard isSmartShuffle, generation == smartGeneration else { return }
+            var taken = smartSeen.union(queueSongs.map(\.videoId))
+            var fresh: [SongItem] = []
+            let rows = radios.map(\.count).max() ?? 0
+            for row in 0..<rows {
+                for radio in radios where row < radio.count {
+                    let song = radio[row]
+                    if taken.insert(song.videoId).inserted { fresh.append(song) }
+                }
+            }
+            smartPool.append(contentsOf: fresh)
+            smartSeen.formUnion(fresh.map(\.videoId))
+            dealSuggestions()
+        }
     }
 
     func moveQueueSongs(from source: IndexSet, to destination: Int) {
@@ -235,6 +399,8 @@ final class NowPlaying {
         let song = queueSongs[queueIndex]
         update(with: song)
         persistQueueState()
+        dealSuggestions()
+        refillSmartPool()
         Task {
             do {
                 try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId)
@@ -392,6 +558,7 @@ final class NowPlaying {
                 self.queueSongs = songs
                 self.queueIndex = 0
                 self.isShuffleOn = false
+                self.resetSmartShuffle()
                 let first = songs[0]
                 update(with: first)
                 try await PlaybackManager.shared.resolveAndPlay(videoId: first.videoId)
