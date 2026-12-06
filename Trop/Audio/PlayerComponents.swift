@@ -137,11 +137,33 @@ struct PlayerTransportAirPlayFooter: View {
 
 // MARK: - SecondaryActionsRow
 struct SecondaryActionsRow: View {
+    private let np = NowPlaying.shared
+
     @Binding var showQueue: Bool
     @Binding var isRepeatOn: Bool
+    /// The player page shows its own shuffle button; the queue page already has one at the top.
+    var showsShuffle = false
 
     var body: some View {
         HStack(spacing: 0) {
+            if showsShuffle {
+                Button {
+                    if np.isShuffleOn {
+                        np.disableShuffle()
+                    } else {
+                        np.shuffleQueue()
+                    }
+                } label: {
+                    Image(systemName: "shuffle")
+                        .font(.title3)
+                        .foregroundStyle(np.isShuffleOn ? .white : .white.opacity(0.7))
+                        .padding(10)
+                        .background(np.isShuffleOn ? Circle().fill(.white.opacity(0.15)) : Circle().fill(.clear))
+                }
+                .accessibilityLabel("Shuffle")
+                .frame(maxWidth: .infinity)
+            }
+
             PlayerAirPlayControl()
                 .frame(maxWidth: .infinity)
 

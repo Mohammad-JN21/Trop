@@ -191,7 +191,8 @@ struct FullPlayerView: View {
 
                         SecondaryActionsRow(
                             showQueue: $showQueue,
-                            isRepeatOn: $np.isRepeatOn
+                            isRepeatOn: $np.isRepeatOn,
+                            showsShuffle: true
                         )
                         .scaleEffect(isCompact ? 0.92 : 1)
 
